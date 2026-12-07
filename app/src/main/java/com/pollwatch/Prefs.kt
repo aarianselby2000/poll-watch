@@ -55,6 +55,14 @@ class Prefs(ctx: Context) {
         get() = p.getInt("auto_pick_s", 5).coerceIn(1, 30)
         set(v) = p.edit().putInt("auto_pick_s", v.coerceIn(1, 30)).apply()
 
+    /**
+     * 1.7: turn the screen down to its lowest brightness after this many seconds of watching with no poll up
+     * (0 = never), and back up when a poll opens. The page keeps being read: only the backlight changes.
+     */
+    var dimAfterS: Int
+        get() = p.getInt("dim_after_s", 30).coerceIn(0, 600)
+        set(v) = p.edit().putInt("dim_after_s", v.coerceIn(0, 600)).apply()
+
     /** Keep a text log of what was read (and a picture at each alarm) on the phone, for tuning. */
     var log: Boolean
         get() = p.getBoolean("log", true)

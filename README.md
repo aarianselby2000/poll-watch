@@ -132,6 +132,7 @@ To publish a version: raise `versionCode` and `versionName` in `app/build.gradle
 
 ## Versions
 
+- 1.7: the screen dims to its lowest brightness after 30 s of watching with no poll, and brightens when a poll opens (setting; tap the button to brighten).
 - 1.6: Check for update from GitHub releases (adds the internet permission, used only for that).
 - 1.5: fix "Not on screen" when a poll opens in the app: the app in front decides (accessibility service).
 - 1.4: emergency answer: a random multiple-choice pick if the alarm isn't silenced in time (off by default).

@@ -44,6 +44,20 @@ class WatchService : LifecycleService(), SavedStateRegistryOwner {
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private var watcher: Watcher? = null
     private val autoSilence = Runnable { silence() }
+    // 1.7: the screen goes to its lowest brightness after Prefs.dimAfterS of watching with no poll, and comes back
+    // when a poll opens, the alarm rings, the menu opens or you tap the button. It's the floating button's window that
+    // asks for it (screenBrightness), so the page underneath is still captured and read as before.
+    private var dimmed = false
+    private var awakeSince = 0L
+    private val dimmer = object : Runnable {
+        override fun run() {
+            val after = Prefs(this@WatchService).dimAfterS * 1000L
+            val calm = watcher != null && ui.phase == Phase.ARMED && !ui.alarming && !ui.menuOpen
+            if (!calm) wake(resetTimer = false)
+            else if (after > 0 && !dimmed && System.currentTimeMillis() - awakeSince >= after) setDim(true)
+            if (watcher != null) main.postDelayed(this, 1_000L)
+        }
+    }
     private val emergency = Runnable { emergencyPick() }
     private val refresher = object : Runnable {
         override fun run() { refresh(); main.postDelayed(this, REFRESH_MS) }
@@ -214,8 +228,24 @@ class WatchService : LifecycleService(), SavedStateRegistryOwner {
         clamp(save = true)
     }
 
+    private fun setDim(on: Boolean) {
+        if (dimmed == on) return
+        dimmed = on
+        val b = bubble ?: return
+        bubbleParams.screenBrightness = if (on) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        try { wm.updateViewLayout(b, bubbleParams) } catch (_: Exception) {}
+    }
+
+    /** Back to normal brightness; with [resetTimer], the countdown to dimming starts again. */
+    private fun wake(resetTimer: Boolean = true) {
+        if (resetTimer || dimmed) awakeSince = System.currentTimeMillis()
+        setDim(false)
+    }
+
     /** Ringing: silence. Stopped: start. Watching: the menu (Stop is in there, so a stray tap can't end it). */
     private fun tap() {
+        if (dimmed) { wake(); return }   // a tap on the dimmed screen's button only brings the brightness back
+        wake()
         when {
             ui.alarming -> silence()
             watcher == null -> { ui.menuOpen = false; askConsent() }
@@ -259,6 +289,8 @@ class WatchService : LifecycleService(), SavedStateRegistryOwner {
                 main.post {
                     watcher = null
                     main.removeCallbacks(refresher)
+                    main.removeCallbacks(dimmer)
+                    wake()
                     ui.running = false
                     ui.note = reason
                     bubble?.keepScreenOn = false
@@ -269,6 +301,9 @@ class WatchService : LifecycleService(), SavedStateRegistryOwner {
         )
         watcher = w
         w.start()
+        wake()
+        main.removeCallbacks(dimmer)
+        main.post(dimmer)
         main.removeCallbacks(refresher)
         if (Prefs(this).refresh) main.postDelayed(refresher, REFRESH_MS)
     }
@@ -324,6 +359,7 @@ class WatchService : LifecycleService(), SavedStateRegistryOwner {
 
     private fun ring(why: String) {
         val p = Prefs(this)
+        wake()
         ui.alarming = true
         if (why != "Test") {
             ui.polls += 1
@@ -355,6 +391,8 @@ class WatchService : LifecycleService(), SavedStateRegistryOwner {
 
     private fun quit() {
         main.removeCallbacks(refresher)
+        main.removeCallbacks(dimmer)
+        setDim(false)
         watcher?.stop("Closed")
         watcher = null
         silence()

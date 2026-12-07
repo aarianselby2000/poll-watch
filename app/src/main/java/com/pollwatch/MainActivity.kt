@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
         var fast by remember { mutableStateOf(prefs.fast) }
         var autoPick by remember { mutableStateOf(prefs.autoPick) }
         var autoPickS by remember { mutableStateOf(prefs.autoPickS.toFloat()) }
+        var dim by remember { mutableStateOf(prefs.dimAfterS > 0) }
 
         Column(
             Modifier.fillMaxSize().background(Color(0xFF121417)).safeDrawingPadding()
@@ -145,6 +146,9 @@ class MainActivity : ComponentActivity() {
             Text("The alarm uses the alarm volume, so it rings even on silent. You can also switch from the floating button's menu.", color = Color(0xFF90A4AE), fontSize = 12.sp)
             Toggle("Ring again for each new question", each) { each = it; prefs.eachQuestion = it }
             Toggle("Fast alarm: rings about 1 s after a poll opens instead of 3 (more false alarms)", fast) { fast = it; prefs.fast = it }
+            Toggle("Dim the screen 30 s after watching starts, until a poll opens (tap the button to brighten it)", dim) {
+                dim = it; prefs.dimAfterS = if (it) 30 else 0
+            }
             Card {
                 Toggle("Emergency answer", autoPick) { autoPick = it; prefs.autoPick = it }
                 Text(
