@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clicks_label">Poll Watch reload taps</string>
+    <string name="clicks_description">Lets Poll Watch reload your class in the Poll Everywhere app by repeating the taps you teach it (for example Home, then your class). It only taps in Poll Everywhere, only while no poll is open, and never answers a poll.</string>
+</resources>
