@@ -152,6 +152,7 @@ class WatchService : LifecycleService(), SavedStateRegistryOwner {
                 onReload = { ui.menuOpen = false; refresh(now = true) },
                 onTeach = { ui.menuOpen = false; teachReload() },
                 onTest = { ui.menuOpen = false; ring("Test") },
+                onTryPick = { ui.menuOpen = false; main.postDelayed({ emergencyPick(manual = true) }, 600) },
                 onStop = { ui.menuOpen = false; watcher?.stop("Stopped") },
                 onVibrateOnly = {
                     val p = Prefs(this)
@@ -373,13 +374,30 @@ class WatchService : LifecycleService(), SavedStateRegistryOwner {
     }
 
     /** Nobody silenced the alarm in time: put in a random answer so you're counted (change it when you get there). */
-    private fun emergencyPick() {
-        if (!ui.alarming || ui.phase != Phase.POLL) return
-        val clicks = ClickService.instance ?: run { ui.note = "Emergency answer needs the accessibility service"; return }
-        val r = clicks.pickRandom()
-        watcher?.note("emergency pick", org.json.JSONObject().put("ok", r.ok).put("text", r.text).put("why", r.why))
+    private fun emergencyPick(manual: Boolean = false) {
+        // 1.8: it used to also need the detector to still say "poll open" at that moment, and quietly did nothing
+        // otherwise. Now the ringing alarm is enough (or the menu's try).
+        if (!manual && !ui.alarming) return
+        val clicks = ClickService.instance ?: run {
+            ui.note = "Emergency answer: the accessibility service is off"
+            toast("No emergency answer: turn on \"Poll Watch reload taps\" in Accessibility settings (Android may have turned it off after the update)")
+            savePick("service off", "")
+            return
+        }
+        val r = try { clicks.pickRandom() } catch (e: Exception) { ClickService.Pick(false, "", "error: ${e.message}") }
+        watcher?.note("emergency pick", org.json.JSONObject().put("ok", r.ok).put("text", r.text).put("why", r.why).put("manual", manual))
+        savePick((if (r.ok) "ok: " + r.text else "failed: " + r.why), r.dump)
         ui.note = if (r.ok) "Answered at random: ${r.text.take(40)}" else "No emergency answer: ${r.why}"
         toast(if (r.ok) "Emergency answer: ${r.text.take(60)}. Change it if you want." else "No emergency answer: ${r.why}")
+    }
+
+    /** What the pick saw, kept with the logs (Share log in the app sends it). */
+    private fun savePick(result: String, dump: String) {
+        try {
+            val dir = java.io.File(getExternalFilesDir(null), "log").apply { mkdirs() }
+            val name = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+            java.io.File(dir, "pick_$name.txt").writeText(result + "\n\n" + dump)
+        } catch (_: Exception) {}
     }
 
     private fun silence() {

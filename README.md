@@ -132,6 +132,7 @@ To publish a version: raise `versionCode` and `versionName` in `app/build.gradle
 
 ## Versions
 
+- 1.8: emergency answer fixed to fire whenever the alarm is still ringing (it also needed the detector to still say "poll", and did nothing silently otherwise); it finds the Poll Everywhere window among all windows, falls back to the choice texts when the rows aren't marked tappable, and always says what happened. Menu: "Try emergency answer now". Settings: "Share log" zips the last 2 sessions and the pick records (`pick_*.txt`: what was on screen).
 - 1.7: the screen dims to its lowest brightness after 30 s of watching with no poll, and brightens when a poll opens (setting; tap the button to brighten).
 - 1.6: Check for update from GitHub releases (adds the internet permission, used only for that).
 - 1.5: fix "Not on screen" when a poll opens in the app: the app in front decides (accessibility service).

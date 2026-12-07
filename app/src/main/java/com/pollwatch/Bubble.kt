@@ -41,6 +41,7 @@ fun Bubble(
     onReload: () -> Unit,
     onTeach: () -> Unit,
     onTest: () -> Unit,
+    onTryPick: () -> Unit,
     onStop: () -> Unit,
     onSettings: () -> Unit,
     onVibrateOnly: () -> Unit,
@@ -86,6 +87,7 @@ fun Bubble(
                 if (s.running) Item("Reload class page now", onReload)
                 Item(if (s.vibrateOnly) "Switch to alarm + vibrate" else "Switch to vibrate only", onVibrateOnly)
                 Item("Test alarm", onTest)
+                Item("Try emergency answer now", onTryPick)
                 if (s.running) Item("Stop watching", onStop)
                 Item("Settings", onSettings)
                 Item("Close", onClose)

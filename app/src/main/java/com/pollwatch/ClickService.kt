@@ -101,8 +101,26 @@ class ClickService : AccessibilityService() {
     /** The app whose window is active (the one you're using), or null if unknown. */
     fun frontPackage(): String? = rootInActiveWindow?.packageName?.toString()
 
-    /** What the emergency pick did. */
-    data class Pick(val ok: Boolean, val text: String, val why: String)
+    /** What the emergency pick did; [dump] is what was on screen (for the log). */
+    data class Pick(val ok: Boolean, val text: String, val why: String, val dump: String = "")
+
+    /** The Poll Everywhere app's window: the active one, or (1.8) any app window on screen that belongs to it. */
+    private fun pollRoot(pkg: String?): AccessibilityNodeInfo? {
+        if (pkg == null) return null
+        rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }?.let { return it }
+        return try {
+            windows.mapNotNull { it.root }.firstOrNull { it.packageName?.toString() == pkg }
+        } catch (_: Exception) { null }
+    }
+
+    /** One line per node: [c]lickable, text or description, bounds as % of the screen. */
+    private fun dump(all: List<AccessibilityNodeInfo>, sw: Float, sh: Float): String = all.filter { it.isVisibleToUser }.take(400).joinToString("\n") { n ->
+        val r = Rect(); n.getBoundsInScreen(r)
+        val t = (n.text ?: n.contentDescription)?.toString()?.replace("\n", " ")?.take(60) ?: ""
+        String.format(java.util.Locale.US, "%s%s %s [%d,%d %dx%d] %s", if (n.isClickable) "c" else "-", if (n.isEditable) "e" else "",
+            n.className?.toString()?.substringAfterLast('.') ?: "?", (r.left * 100 / sw).toInt(), (r.top * 100 / sh).toInt(),
+            (r.width() * 100 / sw).toInt(), (r.height() * 100 / sh).toInt(), t)
+    }
 
     /**
      * The emergency answer: taps one answer choice at random on a multiple-choice poll (then Submit, if the poll has
@@ -110,9 +128,8 @@ class ClickService : AccessibilityService() {
      * (open-ended) question, or if it can't tell which rows are the choices.
      */
     fun pickRandom(): Pick {
-        val pkg = PollApp.pkg(this)
-        val root = rootInActiveWindow ?: return Pick(false, "", "nothing on screen")
-        if (root.packageName?.toString() != pkg) return Pick(false, "", "Poll Everywhere isn't in front")
+        val pkg = PollApp.pkg(this) ?: return Pick(false, "", "the Poll Everywhere app isn't installed")
+        val root = pollRoot(pkg) ?: return Pick(false, "", "Poll Everywhere isn't on screen (front: ${rootInActiveWindow?.packageName ?: "unknown"})")
         val (sw, sh) = screen()
         val all = mutableListOf<AccessibilityNodeInfo>()
         fun walk(n: AccessibilityNodeInfo, depth: Int) {
@@ -121,7 +138,8 @@ class ClickService : AccessibilityService() {
             for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
         }
         walk(root, 0)
-        if (all.any { it.isEditable && it.isVisibleToUser }) return Pick(false, "", "typed answer: left to you")
+        val dump = dump(all, sw, sh)
+        if (all.any { it.isEditable && it.isVisibleToUser }) return Pick(false, "", "typed answer: left to you", dump)
         data class Cand(val n: AccessibilityNodeInfo, val r: Rect, val text: String)
         val cands = all.filter { it.isClickable && it.isVisibleToUser && it.isEnabled }.mapNotNull { n ->
             val r = Rect(); n.getBoundsInScreen(r)
@@ -130,27 +148,40 @@ class ClickService : AccessibilityService() {
             if (r.top < sh * 0.1f || r.bottom > sh * 0.97f || r.width() < sw * 0.3f) return@mapNotNull null
             Cand(n, r, t)
         }
+        // 1.8: if no tappable rows carry the choices, the texts themselves (rows of text lined up the same, not the
+        // question): tapped where they are, through their nearest tappable box if there is one.
+        fun tappable(n: AccessibilityNodeInfo): AccessibilityNodeInfo { var b: AccessibilityNodeInfo? = n; var k = 0; while (b != null && !b.isClickable && k++ < 6) b = b.parent; return if (b?.isClickable == true) b else n }
+        val textCands = all.filter { it.isVisibleToUser && !it.text.isNullOrBlank() }.mapNotNull { n ->
+            val r = Rect(); n.getBoundsInScreen(r)
+            val t = n.text.toString().trim()
+            if (t.lowercase() in NOT_CHOICES || t.length > 120 || t.endsWith("?")) return@mapNotNull null
+            if (r.top < sh * 0.1f || r.bottom > sh * 0.97f) return@mapNotNull null
+            Cand(tappable(n), r, t)
+        }
         // Answer choices: 2 to 12 rows lined up the same (same left edge and width), different texts.
         val unit = sw * 0.02f
         val group = cands.groupBy { (it.r.left / unit).toInt() to (it.r.width() / unit).toInt() }.values
             .map { g -> g.distinctBy { it.text } }
             .filter { it.size in 2..12 }
             .maxByOrNull { it.size }
-            ?: return Pick(false, "", "no answer choices found")
+            ?: textCands.groupBy { (it.r.left / unit).toInt() }.values
+                .map { g -> g.distinctBy { it.text } }
+                .filter { it.size in 2..12 }
+                .maxByOrNull { it.size }
+            ?: return Pick(false, "", "no answer choices found (${cands.size} tappable rows, ${textCands.size} texts)", dump)
         val c = group.random()
-        if (!c.n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+        if (!c.n.isClickable || !c.n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
             val path = Path().apply { moveTo(c.r.exactCenterX(), c.r.exactCenterY()) }
             dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 60)).build(), null, null)
         }
         // Some polls need Submit after choosing.
         main.postDelayed({
-            val now = rootInActiveWindow ?: return@postDelayed
-            if (now.packageName?.toString() != pkg) return@postDelayed
+            val now = pollRoot(pkg) ?: return@postDelayed
             now.findAccessibilityNodeInfosByText("Submit")
                 .firstOrNull { textOf(it).equals("Submit", true) && it.isVisibleToUser }
                 ?.let { s -> var b: AccessibilityNodeInfo? = s; while (b != null && !b.isClickable) b = b.parent; b?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
         }, 800)
-        return Pick(true, c.text, "picked 1 of ${group.size}")
+        return Pick(true, c.text, "picked 1 of ${group.size}", dump)
     }
 
     private fun click(root: AccessibilityNodeInfo, s: Step) {

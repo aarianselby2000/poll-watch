@@ -221,6 +221,10 @@ class MainActivity : ComponentActivity() {
                         checking = false
                     }
                 }) { Text("Check for update") }
+                var shared by remember { mutableStateOf("") }
+                OutlinedButton(onClick = { shared = try { LogShare.share(this@MainActivity) } catch (e: Exception) { "Couldn't share the log: ${e.message}" } }) { Text("Share log") }
+                Text("Sends what Poll Watch read in your last sessions and what the emergency answer saw (as a zip), so it can be fixed.", color = Color(0xFF90A4AE), fontSize = 12.sp)
+                if (shared.isNotEmpty()) Text(shared, color = Color(0xFFB0BEC5), fontSize = 12.sp)
             }
 
             Card {
